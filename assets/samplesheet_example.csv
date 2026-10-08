@@ -1,0 +1,4 @@
+sample,fastq_1,fastq_2,cram
+interleaved_sample,/path/to/interleaved.fastq.gz,,
+paired_sample,/path/to/sample_R1.fastq.gz,/path/to/sample_R2.fastq.gz,
+cram_sample,,,/path/to/sample.cram

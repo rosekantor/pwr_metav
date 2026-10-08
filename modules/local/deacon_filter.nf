@@ -1,0 +1,33 @@
+// params.deacon_mode: 'deplete' (drop index hits) or 'enrich' (keep index hits)
+process DEACON_FILTER {
+    tag "${meta.id}"
+    label 'process_high'
+
+    input:
+    tuple val(meta), path(reads)
+    path index
+
+    output:
+    tuple val(meta), path("${meta.id}.${params.deacon_mode}d.interleaved.fastq.gz"), emit: reads
+    tuple val(meta), path("${meta.id}.deacon.json"),                                  emit: summary
+    tuple val(meta), path("${meta.id}.*.stats.tsv"),                                  emit: stats
+
+    script:
+    def out = "${meta.id}.${params.deacon_mode}d.interleaved.fastq.gz"
+    def deplete = params.deacon_mode == 'deplete' ? '--deplete' : ''
+    """
+    deacon filter \\
+        ${deplete} \\
+        --interleaved \\
+        --threads ${task.cpus} \\
+        --abs-threshold ${params.host_abs_threshold} \\
+        --rel-threshold ${params.host_rel_threshold} \\
+        --summary ${meta.id}.deacon.json \\
+        --output ${out} \\
+        ${task.ext.args ?: ''} \\
+        ${index} \\
+        ${reads}
+
+    read_stats.sh ${meta.id} 3 ${params.deacon_mode}d ${task.cpus} ${out} > ${meta.id}.${params.deacon_mode}d.stats.tsv
+    """
+}

@@ -1,0 +1,6 @@
+.nextflow*
+work/
+results/
+.pixi/
+results_*/
+.DS_Store

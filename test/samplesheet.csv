@@ -1,0 +1,2 @@
+sample,fastq_1,fastq_2,cram
+Columbia_20240102,/Users/rskantor/work/read_preprocess/test/Columbia_20240102_R1_test.fastq.gz,/Users/rskantor/work/read_preprocess/test/Columbia_20240102_R2_test.fastq.gz

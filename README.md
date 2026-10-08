@@ -1,0 +1,189 @@
+# BURP_metav
+
+A Nextflow (DSL2) pipeline that preprocesses paired-end Illumina reads from untargeted
+wastewater metagenomics: adapter/quality trimming, host and rRNA depletion, deduplication,
+low-complexity filtering, sourmash sketching, and EsViritu virus detection.
+
+Software is managed with [pixi](https://pixi.sh) (including Nextflow itself). Reference data
+(deacon index, EsViritu database) is **not** shipped with the repo; you must pass paths to it.
+
+## Workflow
+
+```mermaid
+flowchart TD
+    A[/"Input<br/>interleaved fastq.gz · paired fastq.gz · CRAM"/] --> B["SAMTOOLS_CRAM2FASTQ<br/>(CRAM only)"]
+    A --> C
+    B --> C["FASTP<br/>adapter + quality trim<br/>no merging"]
+    C --> D["SKETCH_TRIMMED<br/>sourmash sketch<br/>(undepleted reads)"]
+    C --> E["DEACON_FILTER<br/>deplete or enrich<br/>against user-supplied index"]
+    E --> F["CLUMPIFY_DEDUP<br/>remove duplicates"]
+    F --> G["BBDUK_ENTROPY<br/>entropy filter"]
+    G --> H["SKETCH_FINAL<br/>sourmash sketch"]
+    G --> I["ESVIRITU<br/>virus detection<br/>(skippable)"]
+    G --> J[/"filtered reads<br/>interleaved fastq.gz"/]
+    D --> K[/"sourmash signatures"/]
+    H --> K
+    I --> L[/"EsViritu results"/]
+    C -. read counts .-> M[/"summary/read_counts.tsv"/]
+    E -. read counts .-> M
+    F -. read counts .-> M
+    G -. read counts .-> M
+```
+
+After fastp, reads are **interleaved** (R1/R2 alternating in one `fastq.gz`) for the rest of
+the pipeline, whatever the input layout. Paired input files are interleaved by fastp.
+
+| Step | Tool | Notes |
+|---|---|---|
+| CRAM to fastq (optional) | samtools | Unaligned CRAM, one sample per file, assumed name-collated; no reference needed |
+| Trim | fastp | `-l 50`, poly-G (min 5) and poly-X (min 10) trimming, low-complexity filter (`-y`, threshold 30), duplicate evaluation off |
+| Sketch (undepleted) | sourmash `scripts singlesketch` | R1+R2 give one combined signature |
+| Deplete or enrich | deacon `filter --interleaved` | Index supplied by the user; mode has no default, abundance thresholds configurable |
+| Dedup | clumpify (bbmap) | `dedupe=t subs=0 allowns=f` |
+| Entropy filter | bbduk (bbmap) | `entropy=0.6` (configurable) |
+| Sketch (final) | sourmash | Same settings as the first sketch |
+| Virus detection | EsViritu | fastp and host filtering are skipped (`-q False -f False`); already done upstream |
+
+## Quick start
+
+```bash
+git clone <repo-url> read_preprocess && cd read_preprocess
+pixi install                     # creates the environment (Nextflow + all tools)
+
+pixi run nextflow run . -profile local \
+  --samplesheet my_samplesheet.csv \
+  --deacon_index /path/to/index.idx \
+  --deacon_mode deplete \
+  --esviritu_db /path/to/esviritu_DB/v3.2.4 \
+  --outdir results
+```
+
+The pixi environment resolves for `osx-arm64` and `linux-64`, so the same command works on a
+Mac and on an HPC login or compute node.
+
+## Inputs
+
+Provide **either** a samplesheet **or** glob patterns, not both.
+
+### Samplesheet (`--samplesheet`)
+
+CSV with a header. See [assets/samplesheet_example.csv](assets/samplesheet_example.csv).
+
+| Column | Meaning |
+|---|---|
+| `sample` | Unique ID. Letters, digits, `.`, `_` and `-` only |
+| `fastq_1` | Interleaved fastq.gz (if `fastq_2` is empty) or R1 (if `fastq_2` is given) |
+| `fastq_2` | R2 fastq.gz (optional) |
+| `cram` | Unaligned CRAM; use instead of `fastq_1`/`fastq_2` |
+
+```csv
+sample,fastq_1,fastq_2,cram
+interleaved_sample,/path/to/interleaved.fastq.gz,,
+paired_sample,/path/to/sample_R1.fastq.gz,/path/to/sample_R2.fastq.gz,
+cram_sample,,,/path/to/sample.cram
+```
+
+Each row needs either `fastq_1` (plus optional `fastq_2`) or `cram`, never both. The header may
+be in any order and extra columns are ignored. Relative paths resolve from the directory you
+launch Nextflow in. All problems in the sheet (bad IDs, duplicates, missing files, wrong
+extensions) are reported together before anything runs.
+
+### Globs (`--input`, `--input_paired`)
+
+| Param | Accepts |
+|---|---|
+| `--input` | Interleaved `*.fastq.gz` and/or `*.cram`, told apart by extension |
+| `--input_paired` | Separate-file pairs, e.g. `'data/*_{R1,R2}.fastq.gz'` |
+
+Both take comma-separated patterns (commas inside `{}` are kept). Quote the patterns so the
+shell doesn't expand them. Duplicate sample IDs are an error. For `--input_paired` the ID is the
+wildcard part of the pattern, so `x_R1`/`x_R2` gives `x`.
+
+## Parameters
+
+Required (no defaults):
+
+| Param | Meaning |
+|---|---|
+| `--samplesheet` or `--input`/`--input_paired` | Inputs, as above |
+| `--deacon_index` | Path to a deacon minimizer index (`.idx`) |
+| `--deacon_mode` | `deplete` (drop index hits, e.g. human + rRNA) or `enrich` (keep index hits) |
+| `--esviritu_db` | Path to the EsViritu database directory (not needed with `--skip_esviritu`) |
+
+Optional (defaults in [nextflow.config](nextflow.config)):
+
+| Param | Default | Meaning |
+|---|---|---|
+| `--outdir` | `results` | Output directory |
+| `--sourmash_ksize` | 31 | sourmash k-mer size |
+| `--sourmash_scaled` | 50 | sourmash scaling factor |
+| `--host_abs_threshold` | 2 | deacon: minimum distinct minimizer hits |
+| `--host_rel_threshold` | 0.01 | deacon: minimum proportion of minimizer hits |
+| `--entropy` | 0.6 | bbduk entropy cutoff |
+| `--clumpify_tmpdir` | unset | Temp dir for clumpify, e.g. node-local SSD |
+| `--skip_esviritu` | false | Skip EsViritu |
+
+Extra tool arguments can be added per process in your own config with `ext.args`, for example
+`process { withName: 'FASTP' { ext.args = '--cut_tail' } }`.
+
+## Outputs
+
+Under `--outdir`:
+
+| Path | Contents |
+|---|---|
+| `reads/` | `<sample>.filtered.interleaved.fastq.gz`: final reads after deplete, dedup and entropy filter |
+| `sourmash/` | `<sample>.trimmed.*.sig.gz` (undepleted) and `<sample>.final.*.sig.gz`, named `…sourmash.query_metagenome.k<k>.scaled<s>.abund.sig.gz` |
+| `esviritu/` | `<sample>_esviritu/`: EsViritu results |
+| `fastp/` | fastp JSON and HTML reports |
+| `deacon/` | deacon JSON summaries |
+| `logs/` | clumpify and bbduk logs |
+| `summary/read_counts.tsv` | Reads, bases and mean length after each step, per sample |
+
+`read_counts.tsv` columns are `sample, step, stage, reads, bases, mean_len`, with stages
+`raw, trimmed, depleted` (or `enriched`), `deduped, filtered`. Counts are individual reads, so
+a read pair counts as 2. They come from `seqkit stats -T`.
+
+## Profiles and resources
+
+| Profile | Use |
+|---|---|
+| `local` | Run all processes on the current machine |
+| `slurm` | SLURM executor. Currently a placeholder; queue, account and node-local scratch tuning are still to come |
+| `test` | Small resource limits (2 CPUs, 4 GB) for running on test data. Combine, e.g. `-profile test,local` |
+
+Resources are set by label in [conf/base.config](conf/base.config) (`process_low`,
+`process_medium`, `process_high`) and scale with the retry attempt. The deacon index is large
+(several GB), so `process_high` needs enough memory to load it.
+
+## Repository layout
+
+```
+main.nf                          entry point: parameter checks, then calls the two workflows
+subworkflows/local/parse_input.nf  samplesheet / glob parsing and validation
+workflows/read_preprocess.nf     the pipeline, in step order
+modules/local/*.nf               one process per tool
+bin/read_stats.sh                seqkit-based read-count helper (on PATH inside processes)
+conf/                            base resources, per-process publishing, profiles
+nextflow.config                  parameters and profiles
+pixi.toml, pixi.lock             software environment
+assets/                          example samplesheet
+```
+
+Reading order for a newcomer: `main.nf`, then `workflows/read_preprocess.nf`, then the module
+for the tool you care about.
+
+## Notes
+
+- EsViritu 1.3.3 breaks with polars 2.0, so `pixi.toml` pins `polars<2`. Revisit when EsViritu
+  is updated.
+- bbduk misread clumpify's separate multi-member R1/R2 gz files ("List size mismatch"), which is
+  one reason reads are kept interleaved end to end.
+- CRAM conversion uses `samtools fastq -N`, so read names get `/1` and `/2` suffixes like fastq
+  inputs.
+
+## Planned
+
+- More HPC tuning (SLURM queues, node-local scratch)
+- Optional classifiers run separately (Centrifuger, GOTTCHA2); Centrifuger batch mode is only
+  available for separate paired files, so it might benefit from a de-interleaving step

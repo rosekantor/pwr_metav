@@ -1,0 +1,17 @@
+[workspace]
+name = "burp_metav"
+channels = ["conda-forge", "bioconda"]
+platforms = ["osx-arm64", "linux-64"]
+
+[dependencies]
+nextflow = "*"
+fastp = "*"
+seqkit = "*"
+samtools = "*"
+bbmap = "*"
+deacon = "*"
+sourmash = "*"
+sourmash_plugin_branchwater = "*"
+esviritu = "*"
+# EsViritu 1.3.3 uses Expr.flatten, removed in polars 2.0
+polars = "<2"
