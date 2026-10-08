@@ -39,7 +39,7 @@ workflow READ_PREPROCESS {
         .flatMap { _meta, files -> files }
         .collectFile(
             name: 'read_counts.tsv',
-            seed: 'sample\tstep\tstage\treads\tbases\tmean_len\n',
+            seed: 'sample\tstep\tstage\treads\tbases\tmean_len\tstats_seconds\n',
             sort: { f -> f.text },
             storeDir: "${params.outdir}/summary"
         )

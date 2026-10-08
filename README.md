@@ -37,7 +37,7 @@ the pipeline, whatever the input layout. Paired input files are interleaved by f
 |---|---|---|
 | CRAM to fastq (optional) | samtools | Unaligned CRAM, one sample per file, assumed name-collated; no reference needed |
 | Trim | fastp | `-l 50`, poly-G (min 5) and poly-X (min 10) trimming, low-complexity filter (`-y`, threshold 30), duplicate evaluation off |
-| Sketch (undepleted) | sourmash `scripts singlesketch` | R1+R2 give one combined signature |
+| Sketch (undepleted) | sourmash `scripts singlesketch` | interleaved reads give one combined signature |
 | Deplete or enrich | deacon `filter --interleaved` | Index supplied by the user; mode has no default, abundance thresholds configurable |
 | Dedup | clumpify (bbmap) | `dedupe=t subs=0 allowns=f` |
 | Entropy filter | bbduk (bbmap) | `entropy=0.6` (configurable) |
@@ -47,7 +47,7 @@ the pipeline, whatever the input layout. Paired input files are interleaved by f
 ## Quick start
 
 ```bash
-git clone <repo-url> read_preprocess && cd read_preprocess
+git clone https://github.com/rosekantor/burp_metav burp_metav && cd burp_metav
 pixi install                     # creates the environment (Nextflow + all tools)
 
 pixi run nextflow run . -profile local \
@@ -138,11 +138,17 @@ Under `--outdir`:
 | `fastp/` | fastp JSON and HTML reports |
 | `deacon/` | deacon JSON summaries |
 | `logs/` | clumpify and bbduk logs |
-| `summary/read_counts.tsv` | Reads, bases and mean length after each step, per sample |
+| `summary/read_counts.tsv` | Reads, bases, mean length and counting time after each step, per sample |
+| `pipeline_info/trace.tsv` | Nextflow trace: per-task timing, CPU and memory |
 
-`read_counts.tsv` columns are `sample, step, stage, reads, bases, mean_len`, with stages
+`read_counts.tsv` columns are `sample, step, stage, reads, bases, mean_len, stats_seconds`, with stages
 `raw, trimmed, depleted` (or `enriched`), `deduped, filtered`. Counts are individual reads, so
-a read pair counts as 2. They come from `seqkit stats -T`.
+a read pair counts as 2. They come from `seqkit stats -T`, and `stats_seconds` is the wall time
+spent counting that stage.
+
+`pipeline_info/trace.tsv` has per-task timing and resource use (`realtime`, `%cpu`, `peak_rss`,
+`rchar`/`wchar`, and so on). Compare `realtime` with `stats_seconds` to see how much of a step
+is spent on read counting.
 
 ## Profiles and resources
 
