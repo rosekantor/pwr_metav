@@ -15,7 +15,7 @@ process CLUMPIFY_DEDUP {
     // (slurm_nomem, cluster). Clumpify's footprint grows with the number of reads.
     def mem_gb = (task.memory ?: (params.clumpify_memory as MemoryUnit)).toGiga()
     def xmx    = Math.max(1, (mem_gb * 0.8) as int)
-    def out = "${meta.id}.deduped.interleaved.fastq" + (params.compress_intermediates ? '.gz' : '')
+    def out = "${meta.id}.deduped.interleaved.fastq" + (params.compress_intermediates.toString().toBoolean() ? '.gz' : '')
     // Temp space (--clumpify_tmpdir, e.g. node-local SSD): a private directory per task,
     // removed on exit. Unset = clumpify's default (the task directory).
     def tmp_setup = params.clumpify_tmpdir ?

@@ -12,7 +12,7 @@ process SAMTOOLS_CRAM2FASTQ {
     tuple val(meta), path("${meta.id}.interleaved.fastq*"), emit: reads
 
     script:
-    def out = "${meta.id}.interleaved.fastq" + (params.compress_intermediates ? '.gz' : '')
+    def out = "${meta.id}.interleaved.fastq" + (params.compress_intermediates.toString().toBoolean() ? '.gz' : '')
     """
     samtools fastq \\
         -@ ${task.cpus} \\

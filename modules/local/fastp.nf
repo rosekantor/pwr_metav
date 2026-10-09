@@ -17,8 +17,10 @@ process FASTP {
 
     script:
     def in_args = meta.layout == 'paired' ? "--in1 ${reads[0]} --in2 ${reads[1]}" : "--interleaved_in --in1 ${reads}"
-    def out     = "${meta.id}.trimmed.interleaved.fastq" + (params.compress_intermediates ? '.gz' : '')
-    def sink    = params.compress_intermediates ? "| gzip -4 -c > ${out}" : "> ${out}"
+    // .toString().toBoolean(): a value given on the command line arrives as a String, and 'false' is truthy
+    def gz      = params.compress_intermediates.toString().toBoolean()
+    def out     = "${meta.id}.trimmed.interleaved.fastq" + (gz ? '.gz' : '')
+    def sink    = gz ? "| gzip -4 -c > ${out}" : "> ${out}"
     """
     set -o pipefail
 

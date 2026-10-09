@@ -13,7 +13,7 @@ workflow {
     if (!(params.deacon_mode in ['deplete', 'enrich'])) {
         error "Please set --deacon_mode to 'deplete' or 'enrich' (no default)"
     }
-    if (!params.skip_esviritu && !params.esviritu_db) {
+    if (!params.skip_esviritu.toString().toBoolean() && !params.esviritu_db) {
         error "Please provide --esviritu_db, or use --skip_esviritu"
     }
 

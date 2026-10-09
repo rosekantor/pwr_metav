@@ -38,7 +38,8 @@ workflow READ_PREPROCESS {
     // process that reads it has finished. Joining on the consumers' outputs is the signal.
     // The final reads are never deleted. Note: this prevents -resume from reusing the
     // deleted steps (see README).
-    if (params.cleanup_intermediates) {
+    // (.toString().toBoolean(): a value given on the command line arrives as a String, and 'false' is truthy)
+    if (params.cleanup_intermediates.toString().toBoolean()) {
         // CRAM-derived fastq: read only by FASTP
         def ch_cram_fastq = SAMTOOLS_CRAM2FASTQ.out.reads
             .join(FASTP.out.reads)
@@ -71,7 +72,7 @@ workflow READ_PREPROCESS {
             storeDir: "${params.outdir}/summary"
         )
 
-    if (!params.skip_esviritu) {
+    if (!params.skip_esviritu.toString().toBoolean()) {
         def ch_db = channel.value(file(params.esviritu_db, checkIfExists: true))
         ESVIRITU(BBDUK_ENTROPY.out.reads, ch_db)
     }

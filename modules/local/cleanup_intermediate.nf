@@ -8,7 +8,9 @@ process CLEANUP_INTERMEDIATE {
     tag "${meta.id}"
 
     input:
-    tuple val(meta), path(victim)
+    // val, not path: exec processes don't stage inputs, so a path() here would be a bare
+    // relative name. A val keeps the absolute path of the upstream output.
+    tuple val(meta), val(victim)
 
     exec:
     def real = victim.toRealPath()

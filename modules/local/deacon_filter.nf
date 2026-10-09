@@ -14,7 +14,7 @@ process DEACON_FILTER {
 
     script:
     // deacon picks compression from the extension: plain .fastq is uncompressed
-    def out = "${meta.id}.${params.deacon_mode}d.interleaved.fastq" + (params.compress_intermediates ? '.gz' : '')
+    def out = "${meta.id}.${params.deacon_mode}d.interleaved.fastq" + (params.compress_intermediates.toString().toBoolean() ? '.gz' : '')
     def deplete = params.deacon_mode == 'deplete' ? '--deplete' : ''
     """
     deacon filter \\
