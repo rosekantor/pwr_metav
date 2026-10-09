@@ -11,7 +11,8 @@ process BBDUK_ENTROPY {
     tuple val(meta), path("${meta.id}.*.stats.tsv"),                    emit: stats
 
     script:
-    def xmx = Math.max(1, (task.memory.toGiga() * 0.8) as int)
+    // heap: 80% of the memory request, or params.jvm_mem_gb when none is requested (bbduk streams, so this stays small)
+    def xmx = Math.max(1, (task.memory ? task.memory.toGiga() * 0.8 : params.jvm_mem_gb) as int)
     """
     bbduk.sh \\
         -Xmx${xmx}g \\

@@ -8,12 +8,13 @@ process DEACON_FILTER {
     path index
 
     output:
-    tuple val(meta), path("${meta.id}.${params.deacon_mode}d.interleaved.fastq.gz"), emit: reads
+    tuple val(meta), path("${meta.id}.${params.deacon_mode}d.interleaved.fastq*"), emit: reads
     tuple val(meta), path("${meta.id}.deacon.json"),                                  emit: summary
     tuple val(meta), path("${meta.id}.*.stats.tsv"),                                  emit: stats
 
     script:
-    def out = "${meta.id}.${params.deacon_mode}d.interleaved.fastq.gz"
+    // deacon picks compression from the extension: plain .fastq is uncompressed
+    def out = "${meta.id}.${params.deacon_mode}d.interleaved.fastq" + (params.compress_intermediates ? '.gz' : '')
     def deplete = params.deacon_mode == 'deplete' ? '--deplete' : ''
     """
     deacon filter \\

@@ -121,6 +121,10 @@ Optional (defaults in [nextflow.config](nextflow.config)):
 | `--host_rel_threshold` | 0.01 | deacon: minimum proportion of minimizer hits |
 | `--entropy` | 0.6 | bbduk entropy cutoff |
 | `--clumpify_tmpdir` | unset | Temp dir for clumpify, e.g. node-local SSD |
+| `--max_memory` | `128 GB` | Cap for per-task memory requests, including retries |
+| `--max_time` | `24 h` | Cap for per-task time requests, including retries |
+| `--clumpify_memory` | `16 GB` | Memory for clumpify. Requested from SLURM, or, when none is requested, 80% of it becomes the Java heap. Scales with read count. The `slurm_nomem` and `cluster` profiles set `1500 GB` |
+| `--jvm_mem_gb` | 16 | bbduk Java heap (GB) when no memory is requested (`slurm_nomem`, `cluster`) |
 | `--skip_esviritu` | false | Skip EsViritu |
 
 Extra tool arguments can be added per process in your own config with `ext.args`, for example
@@ -155,12 +159,67 @@ is spent on read counting.
 | Profile | Use |
 |---|---|
 | `local` | Run all processes on the current machine |
-| `slurm` | SLURM executor. Currently a placeholder; queue, account and node-local scratch tuning are still to come |
+| `slurm` | SLURM, with `--mem` requested per task (the normal case) |
+| `cluster` | 128-CPU / ~2 TB nodes, 24 h limit, one job per node (`--exclusive`, no `--mem`), per-label CPUs 8 / 64 / 128. Clumpify temp space on the node-local SSD (`/l/ssd/tmp`) |
+| `slurm_nomem` | Same rules as `cluster`, for a cluster that doesn't list memory (an explicit `--mem` breaks submission) and has no node-local SSD: clumpify temp files go to the task directory unless you pass `--clumpify_tmpdir` |
+| `pixi` | Activates this project's pixi environment inside every task. Add it to a SLURM profile, e.g. `-profile slurm,pixi` |
 | `test` | Small resource limits (2 CPUs, 4 GB) for running on test data. Combine, e.g. `-profile test,local` |
 
+Use **one** of `slurm`, `slurm_nomem` or `cluster`. All three share
+[conf/slurm.config](conf/slurm.config) (executor, queue size, `-N 1`); `cluster` and `slurm_nomem`
+also share [conf/slurm_exclusive.config](conf/slurm_exclusive.config). Time limits come from the
+per-label `time` directive, so no `-t` is set in the cluster options.
+
 Resources are set by label in [conf/base.config](conf/base.config) (`process_low`,
-`process_medium`, `process_high`) and scale with the retry attempt. The deacon index is large
-(several GB), so `process_high` needs enough memory to load it.
+`process_medium`, `process_high`). Memory and time scale with the retry attempt but are capped
+by `--max_memory` (default `128 GB`) and `--max_time` (default `24 h`), so a retry never asks for
+more than the cluster allows. The deacon index is large (several GB), so `process_high` needs
+enough memory to load it.
+
+**Very large samples.** Clumpify is the memory-hungry step: its footprint grows with the number of
+reads. `--clumpify_memory` sets it (requested from SLURM, or, when no memory is requested, 80% of
+it becomes the Java heap). `cluster` and `slurm_nomem` assume ~2 TB nodes and set
+`--clumpify_memory 1500 GB` (a ~1.2 TB heap) and `--max_memory 1900 GB`, and ask every task for
+the full `--max_time`. bbduk streams reads, so it keeps a small heap (`--jvm_mem_gb`, default
+16). Override any of these on the command line, e.g. `--clumpify_memory '1000 GB'`.
+
+fastp is limited to 16 threads and writes its interleaved output through a single stream, so it
+is usually the slowest step. Plain-fastq intermediates (`--compress_intermediates false`, the
+default under `cluster` and `slurm_nomem`) remove the gzip cost there and the decompress cost in
+every later step. Compare `realtime` in `pipeline_info/trace.tsv` with and without it on your data.
+
+**Intermediates and disk.** Every step writes a new copy of the reads. With
+`--cleanup_intermediates` a small `CLEANUP_INTERMEDIATE` step (it runs in the Nextflow head job,
+not on a node) deletes each intermediate after every process that reads it has finished:
+
+| Deleted | After |
+|---|---|
+| CRAM-derived fastq | fastp |
+| trimmed reads | the undepleted sketch **and** deacon |
+| deacon output | clumpify |
+| clumpify output | bbduk |
+
+The final reads are never deleted, and it refuses to delete anything outside the work
+directory, so your input files are safe. **Trade-off:** deleted files can't be reused by
+`-resume`. If a later step fails, resuming re-runs the earlier steps whose outputs were deleted.
+For example, if bbduk fails, resume re-runs deacon and clumpify as well. Use
+`--cleanup_intermediates false` while debugging.
+
+**Environment on compute nodes.** Run Nextflow as `pixi run nextflow run ...`; jobs normally
+inherit that environment. If your cluster doesn't pass the environment to compute nodes, add the
+`pixi` profile. It needs `pixi` on the compute nodes' PATH and this repo on shared storage.
+
+### Checking a SLURM setup
+
+[test/slurm_check.sh](test/slurm_check.sh) runs the pipeline on a small samplesheet under each
+SLURM profile and checks what Nextflow actually submitted (`--mem` present or absent, `-N 1`,
+`--exclusive`, CPUs per label, a single time limit, the pixi hook), then prints `sacct`
+accounting. Run it on a login node:
+
+```bash
+test/slurm_check.sh -s samplesheet.csv -i /path/to/index.idx -e /path/to/esviritu_DB \
+    -p "slurm slurm_nomem cluster" -x pixi
+```
 
 ## Repository layout
 
@@ -170,7 +229,8 @@ subworkflows/local/parse_input.nf  samplesheet / glob parsing and validation
 workflows/read_preprocess.nf     the pipeline, in step order
 modules/local/*.nf               one process per tool
 bin/read_stats.sh                seqkit-based read-count helper (on PATH inside processes)
-conf/                            base resources, per-process publishing, profiles
+conf/                            base resources, SLURM settings (slurm.config, slurm_exclusive.config), per-process publishing, profiles
+test/slurm_check.sh              checks the resources submitted under each SLURM profile
 nextflow.config                  parameters and profiles
 pixi.toml, pixi.lock             software environment
 assets/                          example samplesheet

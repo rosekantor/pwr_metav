@@ -6,6 +6,7 @@ include { DEACON_FILTER                      } from '../modules/local/deacon_fil
 include { CLUMPIFY_DEDUP                     } from '../modules/local/clumpify_dedup'
 include { BBDUK_ENTROPY                      } from '../modules/local/bbduk_entropy'
 include { ESVIRITU                           } from '../modules/local/esviritu'
+include { CLEANUP_INTERMEDIATE               } from '../modules/local/cleanup_intermediate'
 
 workflow READ_PREPROCESS {
     take:
@@ -32,6 +33,32 @@ workflow READ_PREPROCESS {
 
     // 6a/6b. downstream of the final reads
     SKETCH_FINAL(BBDUK_ENTROPY.out.reads)
+
+    // Optional eager cleanup (--cleanup_intermediates): each intermediate is deleted once every
+    // process that reads it has finished. Joining on the consumers' outputs is the signal.
+    // The final reads are never deleted. Note: this prevents -resume from reusing the
+    // deleted steps (see README).
+    if (params.cleanup_intermediates) {
+        // CRAM-derived fastq: read only by FASTP
+        def ch_cram_fastq = SAMTOOLS_CRAM2FASTQ.out.reads
+            .join(FASTP.out.reads)
+            .map { meta, victim, _done -> [meta, victim] }
+        // trimmed reads: read by the sketch and by deacon
+        def ch_trimmed = FASTP.out.reads
+            .join(SKETCH_TRIMMED.out.sig)
+            .join(DEACON_FILTER.out.reads)
+            .map { meta, victim, _sig, _done -> [meta, victim] }
+        // deacon output: read only by clumpify
+        def ch_depleted = DEACON_FILTER.out.reads
+            .join(CLUMPIFY_DEDUP.out.reads)
+            .map { meta, victim, _done -> [meta, victim] }
+        // clumpify output: read only by bbduk
+        def ch_deduped = CLUMPIFY_DEDUP.out.reads
+            .join(BBDUK_ENTROPY.out.reads)
+            .map { meta, victim, _done -> [meta, victim] }
+
+        CLEANUP_INTERMEDIATE(ch_cram_fastq.mix(ch_trimmed, ch_depleted, ch_deduped))
+    }
 
     // read counts after each step -> one summary table
     FASTP.out.stats
