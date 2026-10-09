@@ -120,7 +120,9 @@ Optional (defaults in [nextflow.config](nextflow.config)):
 | `--host_abs_threshold` | 2 | deacon: minimum distinct minimizer hits |
 | `--host_rel_threshold` | 0.01 | deacon: minimum proportion of minimizer hits |
 | `--entropy` | 0.6 | bbduk entropy cutoff |
-| `--clumpify_tmpdir` | unset | Temp dir for clumpify, e.g. node-local SSD |
+| `--clumpify_tmpdir` | unset (`/l/ssd/tmp` under `cluster`) | Clumpify temp space, e.g. node-local SSD. Each task makes a private subdirectory and removes it on exit. Unset = the task directory |
+| `--compress_intermediates` | `true` | `false` writes plain fastq between steps: no gzip cost, about 4-5x the disk. The final reads are always gzipped |
+| `--cleanup_work` | `true` | Delete the work directory after a **successful** run (Nextflow's built-in `cleanup`). `false` keeps every intermediate and allows `-resume` after success |
 | `--max_memory` | `128 GB` | Cap for per-task memory requests, including retries |
 | `--max_time` | `24 h` | Cap for per-task time requests, including retries |
 | `--clumpify_memory` | `16 GB` | Memory for clumpify. Requested from SLURM, or, when none is requested, 80% of it becomes the Java heap. Scales with read count. The `slurm_nomem` and `cluster` profiles set `1500 GB` |
@@ -184,26 +186,17 @@ the full `--max_time`. bbduk streams reads, so it keeps a small heap (`--jvm_mem
 16). Override any of these on the command line, e.g. `--clumpify_memory '1000 GB'`.
 
 fastp is limited to 16 threads and writes its interleaved output through a single stream, so it
-is usually the slowest step. Plain-fastq intermediates (`--compress_intermediates false`, the
-default under `cluster` and `slurm_nomem`) remove the gzip cost there and the decompress cost in
+is usually the slowest step. If gzip turns out to dominate, `--compress_intermediates false`
+writes plain fastq between steps, which removes the gzip cost there and the decompress cost in
 every later step. Compare `realtime` in `pipeline_info/trace.tsv` with and without it on your data.
 
-**Intermediates and disk.** Every step writes a new copy of the reads. With
-`--cleanup_intermediates` a small `CLEANUP_INTERMEDIATE` step (it runs in the Nextflow head job,
-not on a node) deletes each intermediate after every process that reads it has finished:
-
-| Deleted | After |
-|---|---|
-| CRAM-derived fastq | fastp |
-| trimmed reads | the undepleted sketch **and** deacon |
-| deacon output | clumpify |
-| clumpify output | bbduk |
-
-The final reads are never deleted, and it refuses to delete anything outside the work
-directory, so your input files are safe. **Trade-off:** deleted files can't be reused by
-`-resume`. If a later step fails, resuming re-runs the earlier steps whose outputs were deleted.
-For example, if bbduk fails, resume re-runs deacon and clumpify as well. Use
-`--cleanup_intermediates false` while debugging.
+**Intermediates and disk.** Every step writes a new copy of the reads, and all of them are kept
+until the run finishes, so the work directory holds about five copies of the reads (gzipped by
+default). When the run **succeeds**, Nextflow's built-in `cleanup` deletes the whole work
+directory (`--cleanup_work`, default `true`); the results in `--outdir` are copies and stay. A
+**failed** run keeps its work directory, so `-resume` works after a failure. Pass
+`--cleanup_work false` to keep everything after a successful run too, for example to inspect task
+scripts (`.command.run`, `.command.sh`) or to re-run with `-resume`.
 
 **Environment on compute nodes.** Run Nextflow as `pixi run nextflow run ...`; jobs normally
 inherit that environment. If your cluster doesn't pass the environment to compute nodes, add the
@@ -220,6 +213,8 @@ accounting. Run it on a login node:
 test/slurm_check.sh -s samplesheet.csv -i /path/to/index.idx -e /path/to/esviritu_DB \
     -p "slurm slurm_nomem cluster" -x pixi
 ```
+
+The script passes `--cleanup_work false` so the work directories are still there to inspect.
 
 ## Repository layout
 

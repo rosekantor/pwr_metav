@@ -18,8 +18,8 @@
 #   slurm        every task: --mem present, -N 1, cpus 2/8/16 by label, exactly one time limit
 #   slurm_nomem  NO --mem, --exclusive and -N 1 on every task, cpus 8/64/128 by label (same
 #   cluster      rules; cluster additionally uses /l/ssd/tmp for clumpify temp space)
-#   Also reports the clumpify temp dir actually used, and whether intermediates were deleted
-#   (cluster/slurm_nomem delete them as they go, so only the final reads should remain).
+#   Also reports the clumpify temp dir actually used. Runs use --cleanup_work false so the work
+#   directories (and their .command.run files) are still there to inspect.
 #   with -x pixi: every .command.run contains the pixi shell-hook line
 #   also prints the Java heap given to clumpify and bbduk (clumpify should be ~80% of
 #   --clumpify_memory under slurm_nomem/cluster, e.g. -Xmx1200g)
@@ -48,7 +48,7 @@ for prof in $PROFILES; do
   dir="$OUT/$prof"
   cmd=(pixi run nextflow run . -profile "$prof${EXTRA:+,$EXTRA}"
        --samplesheet "$SHEET" --deacon_index "$IDX" --deacon_mode deplete
-       --outdir "$dir/results" -work-dir "$dir/work")
+       --outdir "$dir/results" -work-dir "$dir/work" --cleanup_work false)
   if [[ -n $ESV ]]; then cmd+=(--esviritu_db "$ESV"); else cmd+=(--skip_esviritu); fi
   printf '%q ' "${cmd[@]}"; echo
   (( DRY )) && continue
@@ -108,14 +108,6 @@ for prof in $PROFILES; do
       grep -q 'pixi shell-hook' "$script" && check "$prof" "$name" "pixi shell-hook in script" 1 || check "$prof" "$name" "pixi shell-hook missing" 0
     fi
   done < <(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++){if($i=="name")n=i; if($i=="workdir")w=i}; next} {print $n "\t" $w}' "$trace")
-
-  # intermediates: with cleanup on (cluster, slurm_nomem) the work dir should hold no fastq(.gz)
-  # except the final reads and the original inputs' links
-  if [[ $prof == cluster || $prof == slurm_nomem ]]; then
-    left=$(find "$dir/work" -type f \( -name '*.trimmed.interleaved.fastq*' -o -name '*.deduped.interleaved.fastq*' \
-           -o -name '*.depleted.interleaved.fastq*' -o -name '*.enriched.interleaved.fastq*' \) 2>/dev/null | wc -l)
-    [[ $left -eq 0 ]] && check "$prof" "(work dir)" "intermediate fastq all cleaned up" 1 || check "$prof" "(work dir)" "$left intermediate fastq file(s) still present" 0
-  fi
 
   # accounting for the jobs this run submitted
   ids=$(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++) if($i=="native_id") c=i; next} c && $c!="-" && $c!="" {print $c}' "$trace" | paste -sd, -)
