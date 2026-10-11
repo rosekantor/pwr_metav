@@ -1,5 +1,5 @@
 [workspace]
-name = "burp_metav"
+name = "pwr_metav"
 channels = ["conda-forge", "bioconda"]
 platforms = ["osx-arm64", "linux-64"]
 

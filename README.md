@@ -1,6 +1,6 @@
-# BURP_metav
+# PWR_metav
 
-A Nextflow (DSL2) pipeline that preprocesses paired-end Illumina reads from untargeted
+**P**rocessing **W**astewater **R**eads for **M**etaviromics. A Nextflow (DSL2) pipeline that preprocesses paired-end Illumina reads from untargeted
 wastewater metagenomics: adapter/quality trimming, host and rRNA depletion, deduplication,
 low-complexity filtering, sourmash sketching, and EsViritu virus detection.
 
@@ -47,7 +47,7 @@ the pipeline, whatever the input layout. Paired input files are interleaved by f
 ## Quick start
 
 ```bash
-git clone https://github.com/rosekantor/burp_metav burp_metav && cd burp_metav
+git clone https://github.com/rosekantor/pwr_metav pwr_metav && cd pwr_metav
 pixi install                     # creates the environment (Nextflow + all tools)
 
 pixi run nextflow run . -profile local \
