@@ -149,8 +149,10 @@ Under `--outdir`:
 
 `read_counts.tsv` columns are `sample, step, stage, reads, bases, mean_len, stats_seconds`, with stages
 `raw, trimmed, depleted` (or `enriched`), `deduped, filtered`. Counts are individual reads, so
-a read pair counts as 2. They come from `seqkit stats -T`, and `stats_seconds` is the wall time
-spent counting that stage.
+a read pair counts as 2. Every stage is counted from the tool's own report, so nothing is re-read: `raw` and `trimmed`
+from fastp's JSON, `depleted` from deacon's JSON, `deduped` from clumpify's log, and `filtered`
+from bbduk's log. `stats_seconds` is then 0. If a report can't be parsed, that stage falls back to
+`seqkit stats -T` and `stats_seconds` is the wall time of that count.
 
 `pipeline_info/trace.tsv` has per-task timing and resource use (`realtime`, `%cpu`, `peak_rss`,
 `rchar`/`wchar`, and so on). Compare `realtime` with `stats_seconds` to see how much of a step
@@ -185,10 +187,17 @@ it becomes the Java heap). `cluster` and `slurm_nomem` assume ~2 TB nodes and se
 the full `--max_time`. bbduk streams reads, so it keeps a small heap (`--jvm_mem_gb`, default
 16). Override any of these on the command line, e.g. `--clumpify_memory '1000 GB'`.
 
-fastp is limited to 16 threads and writes its interleaved output through a single stream, so it
-is usually the slowest step. If gzip turns out to dominate, `--compress_intermediates false`
-writes plain fastq between steps, which removes the gzip cost there and the decompress cost in
-every later step. Compare `realtime` in `pipeline_info/trace.tsv` with and without it on your data.
+fastp is limited to 16 threads and writes its interleaved output through a single stream, which
+is compressed with `pigz` (parallel gzip) so compression doesn't throttle it. `--compress_intermediates
+false` writes plain fastq instead, which is faster still but needs about 4-5x the disk.
+
+**pigz and bbmap.** With `pigz` in the environment, bbmap (clumpify and bbduk) uses it
+automatically for gzip input and output. If you ever see bbmap errors on gzip files, turn that off in
+your own config:
+
+```groovy
+process { withName: 'CLUMPIFY_DEDUP|BBDUK_ENTROPY' { ext.args = 'pigz=f unpigz=f' } }
+```
 
 **Intermediates and disk.** Every step writes a new copy of the reads, and all of them are kept
 until the run finishes, so the work directory holds about five copies of the reads (gzipped by

@@ -35,6 +35,8 @@ process CLUMPIFY_DEDUP {
         ${task.ext.args ?: ''} \\
         2> ${meta.id}.clumpify.log
 
-    read_stats.sh ${meta.id} 4 deduped ${task.cpus} ${out} > ${meta.id}.deduped.stats.tsv
+    # counts come from clumpify's own log; fall back to counting the reads if that fails
+    tool_stats.py ${meta.id} 4 deduped clumpify_log ${meta.id}.clumpify.log > ${meta.id}.deduped.stats.tsv \
+        || read_stats.sh ${meta.id} 4 deduped ${task.cpus} ${out} > ${meta.id}.deduped.stats.tsv
     """
 }

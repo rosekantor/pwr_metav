@@ -1,7 +1,7 @@
 // Adapter/quality trimming. Takes an interleaved fastq.gz or a pair of
 // fastq.gz files (meta.layout) and always writes interleaved fastq. fastp only writes
-// interleaved output via --stdout (single-threaded), so the stream is either gzipped here
-// (params.compress_intermediates) or written as plain fastq.
+// interleaved output via --stdout (a single stream), so the stream is either compressed here
+// with pigz (parallel gzip; params.compress_intermediates) or written as plain fastq.
 process FASTP {
     tag "${meta.id}"
     label 'process_medium'
@@ -20,7 +20,7 @@ process FASTP {
     // added .toString().toBoolean() because a value given on the command line arrives as a String, and 'false' is truthy
     def gz      = params.compress_intermediates.toString().toBoolean()
     def out     = "${meta.id}.trimmed.interleaved.fastq" + (gz ? '.gz' : '')
-    def sink    = gz ? "| gzip -4 -c > ${out}" : "> ${out}"
+    def sink    = gz ? "| pigz -p ${task.cpus} -4 -c > ${out}" : "> ${out}"
     """
     set -o pipefail
 
@@ -38,7 +38,7 @@ process FASTP {
         ${task.ext.args ?: ''} \\
       ${sink}
 
-    read_stats.sh ${meta.id} 1 raw ${task.cpus} ${reads} > ${meta.id}.raw.stats.tsv
-    read_stats.sh ${meta.id} 2 trimmed ${task.cpus} ${out} > ${meta.id}.trimmed.stats.tsv
+    # raw and trimmed counts come from fastp's own JSON (no extra pass over the reads)
+    fastp_stats.py ${meta.id} ${meta.id}.fastp.json ${meta.id}.raw.stats.tsv ${meta.id}.trimmed.stats.tsv
     """
 }

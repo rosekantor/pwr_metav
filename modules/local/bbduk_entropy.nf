@@ -23,6 +23,8 @@ process BBDUK_ENTROPY {
         ${task.ext.args ?: ''} \\
         2> ${meta.id}.bbduk.log
 
-    read_stats.sh ${meta.id} 5 filtered ${task.cpus} ${meta.id}.filtered.interleaved.fastq.gz > ${meta.id}.filtered.stats.tsv
+    # counts come from bbduk's own log; fall back to counting the reads if that fails
+    tool_stats.py ${meta.id} 5 filtered bbduk_log ${meta.id}.bbduk.log > ${meta.id}.filtered.stats.tsv \
+        || read_stats.sh ${meta.id} 5 filtered ${task.cpus} ${meta.id}.filtered.interleaved.fastq.gz > ${meta.id}.filtered.stats.tsv
     """
 }

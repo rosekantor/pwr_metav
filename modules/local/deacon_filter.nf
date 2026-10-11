@@ -29,6 +29,8 @@ process DEACON_FILTER {
         ${index} \\
         ${reads}
 
-    read_stats.sh ${meta.id} 3 ${params.deacon_mode}d ${task.cpus} ${out} > ${meta.id}.${params.deacon_mode}d.stats.tsv
+    # counts come from deacon's own summary; fall back to counting the reads if that fails
+    tool_stats.py ${meta.id} 3 ${params.deacon_mode}d deacon_json ${meta.id}.deacon.json > ${meta.id}.${params.deacon_mode}d.stats.tsv \
+        || read_stats.sh ${meta.id} 3 ${params.deacon_mode}d ${task.cpus} ${out} > ${meta.id}.${params.deacon_mode}d.stats.tsv
     """
 }
