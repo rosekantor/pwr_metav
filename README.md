@@ -128,6 +128,7 @@ Optional (defaults in [nextflow.config](nextflow.config)):
 | `--clumpify_memory` | `16 GB` | Memory for clumpify. Requested from SLURM, or, when none is requested, 80% of it becomes the Java heap. Scales with read count. The `slurm_nomem` and `cluster` profiles set `1500 GB` |
 | `--jvm_mem_gb` | 16 | bbduk Java heap (GB) when no memory is requested (`slurm_nomem`, `cluster`) |
 | `--skip_esviritu` | false | Skip EsViritu |
+| `--skip_sourmash` | false | Skip Sourmash |
 
 Extra tool arguments can be added per process in your own config with `ext.args`, for example
 `process { withName: 'FASTP' { ext.args = '--cut_tail' } }`.
