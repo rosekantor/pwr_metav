@@ -84,17 +84,16 @@ workflow PARSE_INPUT {
     else {
         if (params.input) {
             splitGlobs(params.input as String).each { pattern ->
-                if (pattern.endsWith('.cram')) {
-                    ch_all = ch_all.mix(
-                        channel.fromPath(pattern, checkIfExists: true)
-                            .map { f -> [[id: f.simpleName, layout: 'cram'], f] }
-                    )
-                } else {
-                    ch_all = ch_all.mix(
-                        channel.fromPath(pattern, checkIfExists: true)
-                            .map { f -> [[id: f.name.replaceFirst(/\.(fastq|fq)\.gz$/, ''), layout: 'interleaved'], f] }
-                    )
-                }
+                ch_all = ch_all.mix(
+                    channel.fromPath(pattern, checkIfExists: true)
+                        .map { f -> 
+                            if(f.name.endsWith("cram")) {
+                                [[id: f.simpleName, layout: 'cram'], f]
+                            } else {
+                                [[id: f.name.replaceFirst(/\.(fastq|fq)\.gz$/, ''), layout: 'interleaved'], f]
+                            }
+                        }
+                )
             }
         }
         if (params.input_paired) {
