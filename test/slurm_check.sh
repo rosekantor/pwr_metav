@@ -17,7 +17,7 @@
 # Checks per profile:
 #   slurm        every task: --mem present, -N 1, cpus 2/8/16 by label, exactly one time limit
 #   slurm_nomem  NO --mem, --exclusive and -N 1 on every task, cpus 8/64/128 by label (same
-#   cluster      rules; cluster additionally uses /l/ssd/tmp for clumpify temp space)
+#   cluster      rules; cluster additionally uses /l/ssd for clumpify temp space)
 #   Also reports the clumpify temp dir actually used. Runs use --cleanup_work false so the work
 #   directories (and their .command.run files) are still there to inspect.
 #   with -x pixi: every .command.run contains the pixi shell-hook line

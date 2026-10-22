@@ -17,6 +17,18 @@ workflow {
         error "Please provide --esviritu_db, or use --skip_esviritu"
     }
 
+    if (!(params.publish_reads_mode in ['copy', 'link'])) {
+        error "--publish_reads_mode must be 'copy' or 'link' (got '${params.publish_reads_mode}')"
+    }
+    if (params.publish_reads_mode == 'link') {
+        // a hard link cannot cross filesystems: check now rather than after the first sample finishes
+        def out = file(params.outdir)
+        out.mkdirs()
+        if (java.nio.file.Files.getFileStore(out) != java.nio.file.Files.getFileStore(workflow.workDir)) {
+            error "--publish_reads_mode link needs --outdir (${out}) and the work directory (${workflow.workDir}) on the same filesystem; use 'copy' or move one of them"
+        }
+    }
+
     PARSE_INPUT()
     READ_PREPROCESS(PARSE_INPUT.out.fastq, PARSE_INPUT.out.cram)
 }

@@ -37,7 +37,7 @@ the pipeline, whatever the input layout. Paired input files are interleaved by f
 |---|---|---|
 | CRAM to fastq (optional) | samtools | Unaligned CRAM, one sample per file, assumed name-collated; no reference needed |
 | Trim | fastp | `-l 50`, poly-G (min 5) and poly-X (min 10) trimming, low-complexity filter (`-y`, threshold 30), duplicate evaluation off |
-| Sketch (undepleted) | sourmash `scripts singlesketch` | interleaved reads give one combined signature |
+| Sketch (undepleted) | sourmash `scripts singlesketch` | One combined signature. Reads are split across parallel workers and the partial sketches merged (see below) |
 | Deplete or enrich | deacon `filter --interleaved` | Index supplied by the user; mode has no default, abundance thresholds configurable |
 | Dedup | clumpify (bbmap) | `dedupe=t subs=0 allowns=f` |
 | Entropy filter | bbduk (bbmap) | `entropy=0.6` (configurable) |
@@ -84,9 +84,11 @@ cram_sample,,,/path/to/sample.cram
 ```
 
 Each row needs either `fastq_1` (plus optional `fastq_2`) or `cram`, never both. The header may
-be in any order and extra columns are ignored. Relative paths resolve from the directory you
-launch Nextflow in. All problems in the sheet (bad IDs, duplicates, missing files, wrong
-extensions) are reported together before anything runs.
+be in any order and extra columns are ignored. **Use full (absolute) paths.** A relative path is
+resolved from the directory you launch Nextflow in, not from the samplesheet's location, so the
+same sheet breaks if you run from somewhere else. `~` and `$HOME` are not expanded. All problems
+in the sheet (bad IDs, duplicates, missing files, wrong extensions) are reported together before
+anything runs.
 
 ### Globs (`--input`, `--input_paired`)
 
@@ -98,6 +100,22 @@ extensions) are reported together before anything runs.
 Both take comma-separated patterns (commas inside `{}` are kept). Quote the patterns so the
 shell doesn't expand them. Duplicate sample IDs are an error. For `--input_paired` the ID is the
 wildcard part of the pattern, so `x_R1`/`x_R2` gives `x`.
+
+### Test data
+
+`test/` holds a small paired-end test sample (`Columbia_20240102_R1_test.fastq.gz` and
+`..._R2_test.fastq.gz`) and `test/samplesheet.csv`. **The paths in that samplesheet are absolute
+and specific to the machine it was written on, so you must change them to match where you cloned
+the repo.** This one-liner writes a corrected copy with the right prefix (run it from the repo
+root):
+
+```bash
+sed "s|/Users/rskantor/work/pwr_metav|$PWD|g" test/samplesheet.csv > my_test_samplesheet.csv
+```
+
+Then run with `--samplesheet my_test_samplesheet.csv`. If you cloned the repo to a different
+location than the path above, check the copy with `cat my_test_samplesheet.csv`: both file
+paths should point at real files.
 
 ## Parameters
 
@@ -117,11 +135,13 @@ Optional (defaults in [nextflow.config](nextflow.config)):
 | `--outdir` | `results` | Output directory |
 | `--sourmash_ksize` | 31 | sourmash k-mer size |
 | `--sourmash_scaled` | 50 | sourmash scaling factor |
+| `--sourmash_workers` | unset | Parallel sketch workers. Unset = the task's CPUs (8 under `cluster`/`slurm_nomem`); `1` = no splitting |
 | `--host_abs_threshold` | 2 | deacon: minimum distinct minimizer hits |
 | `--host_rel_threshold` | 0.01 | deacon: minimum proportion of minimizer hits |
 | `--entropy` | 0.6 | bbduk entropy cutoff |
-| `--clumpify_tmpdir` | unset (`/l/ssd/tmp` under `cluster`) | Clumpify temp space, e.g. node-local SSD. Each task makes a private subdirectory and removes it on exit. Unset = the task directory |
+| `--clumpify_tmpdir` | unset (`/l/ssd` under `cluster`) | Clumpify temp space, e.g. node-local SSD. Each task makes a private subdirectory and removes it on exit. Unset = the task directory |
 | `--compress_intermediates` | `true` | `false` writes plain fastq between steps: no gzip cost, about 4-5x the disk. The final reads are always gzipped |
+| `--publish_reads_mode` | `link` | How the final reads reach `--outdir`: `link` (a hard link: nothing is copied, so nothing can be truncated and it takes no extra space or time) or `copy`. `link` needs `--outdir` on the same filesystem as the work directory; the run checks this at startup and stops with a message if not, and then you pass `--publish_reads_mode copy`. The link survives `--cleanup_work`. See the caveats below |
 | `--cleanup_work` | `true` | Delete the work directory after a **successful** run (Nextflow's built-in `cleanup`). `false` keeps every intermediate and allows `-resume` after success |
 | `--max_memory` | `128 GB` | Cap for per-task memory requests, including retries |
 | `--max_time` | `24 h` | Cap for per-task time requests, including retries |
@@ -148,6 +168,28 @@ Under `--outdir`:
 | `summary/read_counts.tsv` | Reads, bases, mean length and counting time after each step, per sample |
 | `pipeline_info/trace.tsv` | Nextflow trace: per-task timing, CPU and memory |
 
+**Publishing is strict.** Every output is published with `failOnError: true`, so a failed copy (full disk,
+quota, storage error) stops the run instead of only logging a warning. A failed run keeps its work
+directory, so you can fix the problem and `-resume`. Nextflow's default is to warn and carry on, which
+once left truncated final-read files in `reads/` while the run reported success.
+
+**Hard links (`--publish_reads_mode link`): what to know.** A link is a second name for the same data,
+not a second copy. So: (1) it cannot cross filesystems, or Lustre project-quota boundaries on some
+sites; (2) the file keeps the owner, group and permissions it had in the work directory, rather than
+inheriting them from `--outdir`, which matters in shared group directories; (3) there is no
+redundancy: if the filesystem loses the data, both names are gone, and with `--cleanup_work false`,
+writing into one name in place changes the other too, which can silently corrupt a later `-resume`;
+(4) copying `reads/` elsewhere, for example with `cp -r` or `rsync`, makes real copies, as expected. Use
+`copy` when the outputs must live on separate, durable storage.
+
+**Checking the final reads.** Counts in `read_counts.tsv` come from the tools' own reports, so they
+do not prove the published files are intact. To test every file (run on a compute node; it decompresses
+each one):
+
+```bash
+ls <outdir>/reads/*.filtered.interleaved.fastq.gz | xargs -P 16 -I{} sh -c 'pigz -t {} 2>/dev/null || echo BAD {}'
+```
+
 `read_counts.tsv` columns are `sample, step, stage, reads, bases, mean_len, stats_seconds`, with stages
 `raw, trimmed, depleted` (or `enriched`), `deduped, filtered`. Counts are individual reads, so
 a read pair counts as 2. Every stage is counted from the tool's own report, so nothing is re-read: `raw` and `trimmed`
@@ -165,7 +207,7 @@ is spent on read counting.
 |---|---|
 | `local` | Run all processes on the current machine |
 | `slurm` | SLURM, with `--mem` requested per task (the normal case) |
-| `cluster` | 128-CPU / ~2 TB nodes, 24 h limit, one job per node (`--exclusive`, no `--mem`), per-label CPUs 8 / 64 / 128. Clumpify temp space on the node-local SSD (`/l/ssd/tmp`) |
+| `cluster` | 128-CPU / ~2 TB nodes, 24 h limit, one job per node (`--exclusive`, no `--mem`), per-label CPUs 8 / 64 / 128. Clumpify temp space on the node-local SSD (`/l/ssd`) |
 | `slurm_nomem` | Same rules as `cluster`, for a cluster that doesn't list memory (an explicit `--mem` breaks submission) and has no node-local SSD: clumpify temp files go to the task directory unless you pass `--clumpify_tmpdir` |
 | `pixi` | Activates this project's pixi environment inside every task. Add it to a SLURM profile, e.g. `-profile slurm,pixi` |
 | `test` | Small resource limits (2 CPUs, 4 GB) for running on test data. Combine, e.g. `-profile test,local` |
@@ -233,7 +275,9 @@ main.nf                          entry point: parameter checks, then calls the t
 subworkflows/local/parse_input.nf  samplesheet / glob parsing and validation
 workflows/read_preprocess.nf     the pipeline, in step order
 modules/local/*.nf               one process per tool
-bin/read_stats.sh                seqkit-based read-count helper (on PATH inside processes)
+bin/                             helper scripts, on PATH inside processes: read_stats.sh (seqkit counts),
+                                 fastp_stats.py and tool_stats.py (counts from tool reports),
+                                 fastq_fanout.py (splits a FASTQ stream across workers)
 conf/                            base resources, SLURM settings (slurm.config, slurm_exclusive.config), per-process publishing, profiles
 test/slurm_check.sh              checks the resources submitted under each SLURM profile
 nextflow.config                  parameters and profiles
@@ -253,8 +297,22 @@ for the tool you care about.
 - CRAM conversion uses `samtools fastq -N`, so read names get `/1` and `/2` suffixes like fastq
   inputs.
 
+**Parallel sourmash sketch.** `sourmash scripts singlesketch` runs on one thread, which on very large
+samples takes hours. Each sketch task therefore decompresses the reads once, splits them in
+whole-FASTQ-record blocks across `--sourmash_workers` workers ([bin/fastq_fanout.py](bin/fastq_fanout.py)),
+sketches each share, and merges the partial signatures with `sourmash sig merge`. Merging abundance
+sketches sums the abundances, so the result has the same hashes and abundances as a single-pass
+sketch (checked on test data). Two things to watch: each worker holds its own partial sketch, so
+memory grows with the number of workers, and decompression (one `pigz -dc`) may become the
+limit, so more workers than about 6 to 8 may not help. On the plain `slurm` profile, where memory is
+requested per task, the default `process_low` request is small; raise it for large samples.
+
 ## Planned
 
+- Optional cleanup after each sample, instead of after the whole samplesheet finishes. Today
+  `--cleanup_work` deletes the work directory only after a fully successful run, so intermediates for
+  all samples accumulate until then (see "Intermediates and disk"). Running the samplesheet in
+  batches is the workaround for now.
 - More HPC tuning (SLURM queues, node-local scratch)
 - Optional classifiers run separately (Centrifuger, GOTTCHA2); Centrifuger batch mode is only
   available for separate paired files, so it might benefit from a de-interleaving step
