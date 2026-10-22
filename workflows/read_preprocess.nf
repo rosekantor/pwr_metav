@@ -20,7 +20,9 @@ workflow READ_PREPROCESS {
     FASTP(ch_raw)
 
     // 3a. sketch of undepleted (trimmed) reads
-    SKETCH_TRIMMED(FASTP.out.reads)
+    if (!params.skip_sourmash.toString().toBoolean()) {
+        SKETCH_TRIMMED(FASTP.out.reads)
+    }
 
     // 3b. host/rRNA depletion (or enrichment)
     def ch_index = channel.value(file(params.deacon_index, checkIfExists: true))
@@ -31,7 +33,9 @@ workflow READ_PREPROCESS {
     BBDUK_ENTROPY(CLUMPIFY_DEDUP.out.reads)
 
     // 6a/6b. downstream of the final reads
-    SKETCH_FINAL(BBDUK_ENTROPY.out.reads)
+    if (!params.skip_sourmash.toString().toBoolean()) {
+        SKETCH_FINAL(BBDUK_ENTROPY.out.reads)
+    }
 
     // read counts after each step -> one summary table
     FASTP.out.stats
