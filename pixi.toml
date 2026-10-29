@@ -14,5 +14,6 @@ deacon = ">=0.18"
 sourmash = "*"
 sourmash_plugin_branchwater = "*"
 esviritu = "*"
+gottcha2 = "==2.5.0"
 # EsViritu 1.3.3 uses Expr.flatten, removed in polars 2.0
 polars = "<2"

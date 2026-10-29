@@ -16,6 +16,9 @@ workflow {
     if (!params.skip_esviritu.toString().toBoolean() && !params.esviritu_db) {
         error "Please provide --esviritu_db, or use --skip_esviritu"
     }
+    if (!params.skip_gottcha2.toString().toBoolean() && !params.gottcha_db) {
+        error "Please provide --gottcha_db, or use --skip_gottcha2"
+    }
 
     if (!(params.publish_reads_mode in ['copy', 'link'])) {
         error "--publish_reads_mode must be 'copy' or 'link' (got '${params.publish_reads_mode}')"

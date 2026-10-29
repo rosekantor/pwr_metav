@@ -6,6 +6,7 @@ include { DEACON_FILTER                      } from '../modules/local/deacon_fil
 include { CLUMPIFY_DEDUP                     } from '../modules/local/clumpify_dedup'
 include { BBDUK_ENTROPY                      } from '../modules/local/bbduk_entropy'
 include { ESVIRITU                           } from '../modules/local/esviritu'
+include { GOTTCHA2                           } from '../modules/local/gottcha2'
 
 workflow READ_PREPROCESS {
     take:
@@ -51,5 +52,10 @@ workflow READ_PREPROCESS {
     if (!params.skip_esviritu.toString().toBoolean()) {
         def ch_db = channel.value(file(params.esviritu_db, checkIfExists: true))
         ESVIRITU(BBDUK_ENTROPY.out.reads, ch_db)
+    }
+
+    if (!params.skip_gottcha2.toString().toBoolean()) {
+        def ch_db = channel.value(file(params.gottcha_db, checkIfExists: true))
+        GOTTCHA2(BBDUK_ENTROPY.out.reads, ch_db)
     }
 }
