@@ -34,14 +34,14 @@ def main():
     n = args.workers
     block = max(1, int(args.block_mb * 1024 * 1024))
     procs = [
-        subprocess.Popen([a.replace("{}", str(i)) for a in cmd], stdin=subprocess.PIPE)
+        None
         for i in range(n)
     ]
     queues = [queue.Queue(maxsize=4) for _ in range(n)]
     failed = threading.Event()
 
     def feed(i):
-        proc, q, broken = procs[i], queues[i], False
+        proc, q, broken = None, queues[i], False
         while True:
             data = q.get()
             if data is None:
@@ -49,12 +49,18 @@ def main():
             if broken:
                 continue  # worker died: keep draining so the reader never blocks
             try:
+                # Start the processes only when we get data for them, so that
+                # we don't end up sending an empty file which causes sourmash
+                # to fail
+                if not proc:
+                    proc = procs[i] = subprocess.Popen([a.replace("{}", str(i)) for a in cmd], stdin=subprocess.PIPE)
                 proc.stdin.write(data)
             except BrokenPipeError:
                 broken = True
                 failed.set()
         try:
-            proc.stdin.close()
+            if proc:
+                proc.stdin.close()
         except BrokenPipeError:
             failed.set()
 
@@ -96,7 +102,8 @@ def main():
         t.join()
     rc = 0
     for proc in procs:
-        rc = max(rc, proc.wait())
+        if proc:
+            rc = max(rc, proc.wait())
     sys.exit(1 if (rc or failed.is_set()) else 0)
 
 
