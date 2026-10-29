@@ -1,0 +1,37 @@
+%%metro title: PWR_metav
+%%metro line: main | Main
+%%metro line: esv | ESV
+%%metro line: g2 | G2
+%%metro file: FASTQ_IN | FASTQ
+%%metro file: CRAM_IN | CRAM
+%%metro file: ESV_OUT | TSV
+%%metro file: G2_OUT | TSV
+%%metro file: FASTQ_OUT | FASTQ
+
+
+graph LR
+    subgraph read_preprocess [Read Preprocess]
+        cram2fastq([Samtools cram2fastq])
+        fastp([Fastp])
+        deacon_filter([Deacon Filter])
+        clumpify_dedup([Clumpify Dedup])
+        bbduk_entropy([Bbduk Entropy])
+        CRAM_IN -->|main,g2,esv| cram2fastq
+        FASTQ_IN -->|main,g2,esv| fastp
+        cram2fastq -->|main,g2,esv| fastp
+        fastp -->|main,g2,esv| deacon_filter
+        deacon_filter -->|main,g2,esv| clumpify_dedup
+        clumpify_dedup -->|main,g2,esv| bbduk_entropy
+                bbduk_entropy -->|main| FASTQ_OUT
+
+    end
+
+    subgraph analysis [Analysis]
+        esviritu([EsViritu])
+        gottcha2([Gottcha2])
+        bbduk_entropy -->|esv| esviritu
+        bbduk_entropy -->|g2| gottcha2
+        esviritu -->|esv| ESV_OUT
+        gottcha2 -->|g2| G2_OUT
+    end
+end

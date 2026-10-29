@@ -10,26 +10,43 @@ Software is managed with [pixi](https://pixi.sh) (including Nextflow itself). Re
 ## Workflow
 
 ```mermaid
-flowchart TD
-    A[/"Input<br/>interleaved fastq.gz · paired fastq.gz · CRAM"/] --> B["SAMTOOLS_CRAM2FASTQ<br/>(CRAM only)"]
-    A --> C
-    B --> C["FASTP<br/>adapter + quality trim<br/>no merging"]
-    C --> D["SKETCH_TRIMMED<br/>sourmash sketch<br/>(undepleted reads)"]
-    C --> E["DEACON_FILTER<br/>deplete or enrich<br/>against user-supplied index"]
-    E --> F["CLUMPIFY_DEDUP<br/>remove duplicates"]
-    F --> G["BBDUK_ENTROPY<br/>entropy filter"]
-    G --> H["SKETCH_FINAL<br/>sourmash sketch"]
-    G --> I["ESVIRITU<br/>virus detection<br/>(skippable)"]
-    G --> N["GOTTCHA2<br/>taxonomic profiling<br/>(skippable)"]
-    N --> O["GOTTCHA2 results"]
-    G --> J[/"filtered reads<br/>interleaved fastq.gz"/]
-    D --> K[/"sourmash signatures"/]
-    H --> K
-    I --> L[/"EsViritu results"/]
-    C -. read counts .-> M[/"summary/read_counts.tsv"/]
-    E -. read counts .-> M
-    F -. read counts .-> M
-    G -. read counts .-> M
+%%metro title: PWR_metav
+%%metro line: main | Main
+%%metro line: esv | ESV
+%%metro line: g2 | G2
+%%metro file: FASTQ_IN | FASTQ
+%%metro file: CRAM_IN | CRAM
+%%metro file: ESV_OUT | TSV
+%%metro file: G2_OUT | TSV
+%%metro file: FASTQ_OUT | FASTQ
+
+
+graph LR
+    subgraph read_preprocess [Read Preprocess]
+        cram2fastq([Samtools cram2fastq])
+        fastp([Fastp])
+        deacon_filter([Deacon Filter])
+        clumpify_dedup([Clumpify Dedup])
+        bbduk_entropy([Bbduk Entropy])
+        CRAM_IN -->|main,g2,esv| cram2fastq
+        FASTQ_IN -->|main,g2,esv| fastp
+        cram2fastq -->|main,g2,esv| fastp
+        fastp -->|main,g2,esv| deacon_filter
+        deacon_filter -->|main,g2,esv| clumpify_dedup
+        clumpify_dedup -->|main,g2,esv| bbduk_entropy
+                bbduk_entropy -->|main| FASTQ_OUT
+
+    end
+
+    subgraph analysis [Analysis]
+        esviritu([EsViritu])
+        gottcha2([Gottcha2])
+        bbduk_entropy -->|esv| esviritu
+        bbduk_entropy -->|g2| gottcha2
+        esviritu -->|esv| ESV_OUT
+        gottcha2 -->|g2| G2_OUT
+    end
+end
 ```
 
 After fastp, reads are **interleaved** (R1/R2 alternating in one `fastq.gz`) for the rest of
