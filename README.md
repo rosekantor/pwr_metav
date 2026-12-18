@@ -20,6 +20,8 @@ flowchart TD
     F --> G["BBDUK_ENTROPY<br/>entropy filter"]
     G --> H["SKETCH_FINAL<br/>sourmash sketch"]
     G --> I["ESVIRITU<br/>virus detection<br/>(skippable)"]
+    G --> N["GOTTCHA2<br/>taxonomic profiling<br/>(skippable)"]
+    N --> O["GOTTCHA2 results"]
     G --> J[/"filtered reads<br/>interleaved fastq.gz"/]
     D --> K[/"sourmash signatures"/]
     H --> K
